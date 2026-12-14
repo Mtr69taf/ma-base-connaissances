@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr" data-locked>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bibliothèque · Matis Tafaro</title>
+<meta name="description" content="Bibliothèque personnelle de Matis Tafaro : lectures, études et réflexions classées par thèmes.">
+<meta name="theme-color" content="#1d140d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237c2418'/%3E%3Cpath d='M8 27V15a8 8 0 0 1 16 0v12z' fill='%23f0d08a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Marcellus&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- Entrée : on avance dans la bibliothèque jusqu'au mot de passe -->
+<div id="gate">
+  <img class="art" src="img/bibliotheque.jpg" alt="" fetchpriority="high" style="object-position:50% 60%">
+  <div class="intro">
+    <h1>Le savoir de Matis</h1>
+    <p>Des années de lectures, d'études et de réflexions, rangées par thèmes : philosophie, religion, sciences, politique et bien plus.</p>
+    <p class="who">Matis Tafaro, chrétien orthodoxe, lecteur et chercheur</p>
+    <button class="cta" id="enter">Entrer dans la bibliothèque
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
+  </div>
+  <form id="passwordForm">
+    <h2>Accès privé</h2>
+    <label for="password">Entre le mot de passe pour continuer.</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="cta">Déverrouiller</button>
+    <p id="passwordError" role="alert"></p>
+  </form>
+</div>
+
+<div id="app" inert>
+  <header class="top">
+    <a class="brand" href="#/">Bibliothèque</a>
+    <nav class="tabs" aria-label="Navigation principale">
+      <span id="pill"></span>
+      <a href="#/" data-tab="" data-icon="home">Accueil</a>
+      <a href="#/rayons" data-tab="rayons" data-icon="shelves">Rayons</a>
+      <a href="#/favoris" data-tab="favoris" data-icon="star">Favoris</a>
+      <a href="#/recents" data-tab="recents" data-icon="clock">Récents</a>
+      <a href="#/stats" data-tab="stats" data-icon="chart">Statistiques</a>
+    </nav>
+    <div class="tools">
+      <button class="round" data-act="search" data-icon="search" aria-label="Rechercher" title="Rechercher (Ctrl K)"></button>
+      <button class="round" data-act="music" data-icon="music" id="musicButton" aria-label="Musique" aria-pressed="false" title="Musique"></button>
+      <button class="round" data-act="theme" data-icon="theme" aria-label="Thème clair ou sombre" title="Thème clair ou sombre (T)"></button>
+      <button class="round" data-act="focus" data-icon="focus" aria-label="Mode focus" title="Mode focus (F)"></button>
+      <button class="round" data-act="upload" data-icon="upload" aria-label="Charger un dossier de l'ordinateur" title="Charger un dossier de l'ordinateur"></button>
+    </div>
+  </header>
+  <main id="view"></main>
+  <div id="localBar" hidden><span>Dossier local : <b id="localName"></b></span><button class="button" data-act="online">Revenir en ligne</button></div>
+</div>
+
+<input type="file" id="folderInput" webkitdirectory multiple hidden>
+
+<dialog id="search" aria-label="Rechercher un document">
+  <div class="search-row" data-icon="search">
+    <input id="searchInput" type="text" placeholder="Titre, thème ou dossier" aria-label="Rechercher" autocomplete="off" autofocus>
+    <form method="dialog"><button class="round" data-icon="close" aria-label="Fermer"></button></form>
+  </div>
+  <div id="results"></div>
+</dialog>
+
+<aside id="music" hidden>
+  <header><span id="musicLabel"></span><button class="round" data-act="music" data-icon="close" aria-label="Fermer la musique"></button></header>
+  <div id="musicFrame"></div>
+</aside>
+<div id="toast" role="status"></div>
+
+<script src="js/config.js"></script>
+<script src="js/vault-data.js"></script>
+<script src="js/vault.js"></script>
+<script src="js/store.js"></script>
+<script src="js/library.js"></script>
+<script src="js/art.js"></script>
+<script src="js/reader.js"></script>
+<script src="js/views.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

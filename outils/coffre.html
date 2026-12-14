@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Créer le coffre</title>
+<style>
+  body { margin: 0 auto; max-width: 620px; padding: 48px 20px; font: 16px/1.55 system-ui, sans-serif; color: #1d1a16; background: #fff; }
+  h1 { font-size: 34px; line-height: 1.1; }
+  form { display: grid; gap: 8px; }
+  label { margin-top: 14px; font-weight: 600; }
+  small { color: #655c50; }
+  input { height: 48px; padding: 0 14px; border: 1.5px solid #8c8274; border-radius: 10px; font: inherit; }
+  button { height: 52px; margin-top: 22px; border: 0; border-radius: 26px; background: #7c2418; color: #fff; font: 600 16px system-ui; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  #result { font-weight: 600; min-height: 3em; }
+</style>
+</head>
+<body>
+<h1>Créer le coffre</h1>
+<p>Cette page chiffre la clé de lecture de ton dépôt privé avec le mot de passe du site. Tout se passe dans ton navigateur : la clé n'est envoyée qu'à GitHub, pour vérifier qu'elle fonctionne.</p>
+<form id="form">
+  <label for="repo">Nom du dépôt privé</label>
+  <input id="repo" required value="mes-documents" autocomplete="off">
+  <label for="token">Clé d'accès GitHub</label>
+  <input id="token" type="password" required autocomplete="off">
+  <small>De type « fine-grained », limitée à ce seul dépôt, avec le droit « Contents : Read-only ».</small>
+  <label for="password">Nouveau mot de passe du site</label>
+  <input id="password" type="password" required minlength="14" autocomplete="new-password">
+  <small>14 caractères au minimum. Quatre ou cinq mots au hasard font très bien l'affaire.</small>
+  <label for="again">Encore une fois</label>
+  <input id="again" type="password" required autocomplete="new-password">
+  <button id="submit">Vérifier et créer le fichier</button>
+</form>
+<p id="result" role="status"></p>
+
+<script src="../js/config.js"></script>
+<script src="../js/vault.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = text => { $('result').textContent = text; };
+
+$('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const repo = $('repo').value.trim(), token = $('token').value.trim(), password = $('password').value;
+  if (password !== $('again').value) return say('Les deux mots de passe sont différents.');
+  if (await sha256(password) === CONFIG.passwordHash) return say('Choisis un mot de passe différent de l\'ancien : son empreinte a déjà été publiée.');
+  $('submit').disabled = true;
+  say('Vérification de la clé…');
+  try {
+    const headers = { Authorization: `Bearer ${token}` };
+    const url = `https://api.github.com/repos/${CONFIG.user}/${encodeURIComponent(repo)}`;
+    const info = await fetch(url, { headers });
+    if (!info.ok) throw new Error('GitHub refuse cette clé pour ce dépôt. Vérifie le nom du dépôt et les droits de la clé.');
+    if (!(await info.json()).private) throw new Error('Ce dépôt est encore public. Rends-le privé d\'abord.');
+    const tree = await fetch(`${url}/git/trees/${CONFIG.branch}`, { headers });
+    if (!tree.ok) throw new Error('La clé ne peut pas lire les fichiers. Il lui faut le droit « Contents : Read-only ».');
+    const vault = await Vault.seal({ repo, token }, password);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([`const VAULT = ${JSON.stringify(vault)};\n`], { type: 'text/javascript' }));
+    link.download = 'vault-data.js';
+    link.click();
+    $('form').reset();
+    say('C\'est prêt. Mets le fichier vault-data.js téléchargé dans le dossier js du site, à la place de l\'ancien.');
+  } catch (error) { say(error.message); }
+  $('submit').disabled = false;
+});
+</script>
+</body>
+</html>
