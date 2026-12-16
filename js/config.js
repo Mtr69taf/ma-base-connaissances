@@ -7,7 +7,7 @@ const CONFIG = {
   root: 'Clé USB',
   // Inutilisé : le mot de passe ouvre le coffre (js/vault-data.js).
   passwordHash: '',
-  historySize: 8,
+  historySize: 40,
   pdfjs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/',
 };
 

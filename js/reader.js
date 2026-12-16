@@ -23,10 +23,10 @@ const Reader = (() => {
     return libraryPromise;
   }
 
-  /* ui : { scroller, pages, loading, loadingText, input, total, percent, bar } */
-  async function open(doc, ui, onResume) {
+  /* ui : { scroller, pages, loading, loadingText, input, total, percent, bar, onSave } */
+  async function open(doc, ui, onResume, startPage = 0) {
     close();
-    const state = current = { doc, ui, pdf: null, blob: null, task: null, scale: 1, fit: true, page: 1, holders: [], near: new Set() };
+    const state = current = { doc, ui, pdf: null, blob: null, task: null, scale: 1, fit: true, page: 1, holders: [], near: new Set(), texts: new Map(), query: '' };
     const alive = () => current === state;
 
     const lib = await loadPdfjs();
@@ -56,10 +56,10 @@ const Reader = (() => {
     state.scale = fitScale(state);
     layout(state);
 
-    const resume = Store.page(doc.gp);
+    const resume = startPage || Store.page(doc.gp);
     if (resume > 1 && resume <= pdf.numPages) {
       ui.scroller.scrollTop = state.holders[resume - 1].element.offsetTop - 16;
-      onResume(resume);
+      if (!startPage) onResume(resume);
     }
 
     const byElement = new Map(state.holders.map(h => [h.element, h]));
@@ -136,7 +136,7 @@ const Reader = (() => {
       canvas.height = Math.round(viewport.height);
       const task = holder.task = page.render({ canvasContext: canvas.getContext('2d'), viewport });
       await task.promise;
-      if (current === state && holder.scale === scale) holder.element.replaceChildren(canvas);
+      if (current === state && holder.scale === scale) { holder.element.replaceChildren(canvas); mark(state, holder); }
     } catch (error) {
       if (error?.name !== 'RenderingCancelledException') console.warn(`Page ${holder.number} :`, error);
     }
@@ -157,13 +157,13 @@ const Reader = (() => {
       if (element.offsetTop > line) break;
       page = number;
     }
-    const atEnd = ui.scroller.scrollTop + ui.scroller.clientHeight >= ui.scroller.scrollHeight - 4;
-    if (atEnd && ui.scroller.scrollTop > 0) page = holders.length;
+    const last = holders.at(-1).element;
+    if (last.offsetTop + last.offsetHeight <= ui.scroller.scrollTop + ui.scroller.clientHeight + 4) page = holders.length;
     state.page = page;
     if (document.activeElement !== ui.input) ui.input.value = page;
     ui.bar.style.transform = `scaleX(${page / holders.length})`;
     clearTimeout(state.saveTimer);
-    state.saveTimer = setTimeout(() => Store.savePage(state.doc.gp, page, holders.length), 250);
+    state.saveTimer = setTimeout(() => { Store.savePage(state.doc.gp, page, holders.length); ui.onSave(); }, 250);
   }
 
   /* Change l'échelle en gardant le même endroit du texte sous les yeux. */
@@ -192,12 +192,86 @@ const Reader = (() => {
     });
   }
 
+  /* ---------- Sommaire et recherche dans le texte ---------- */
+  async function outline() {
+    const state = current;
+    if (!state?.pdf) return null;
+    const entries = [];
+    const walk = async (items, depth) => {
+      for (const item of items || []) {
+        let page = 0;
+        try {
+          const dest = typeof item.dest === 'string' ? await state.pdf.getDestination(item.dest) : item.dest;
+          if (dest) page = typeof dest[0] === 'number' ? dest[0] + 1 : await state.pdf.getPageIndex(dest[0]) + 1;
+        } catch { /* repère cassé dans le PDF */ }
+        if (page) entries.push({ title: item.title, page, depth });
+        if (depth < 2) await walk(item.items, depth + 1);
+      }
+    };
+    try { await walk(await state.pdf.getOutline(), 0); } catch { /* document fermé entre-temps */ }
+    return current === state ? entries : null;
+  }
+
+  function pageText(state, number) {
+    if (!state.texts.has(number)) {
+      state.texts.set(number, state.pdf.getPage(number).then(page => page.getTextContent())
+        .then(content => content.items.filter(item => item.str)));
+    }
+    return state.texts.get(number);
+  }
+
+  /* Cherche page par page. onPage(page, extrait) à chaque page trouvée ; renvoie null si la recherche est dépassée. */
+  async function find(query, onPage) {
+    const state = current;
+    if (!state?.pdf) return null;
+    const wanted = state.query = plain(query).replace(/\s+/g, ' ').trim();
+    state.near.forEach(holder => mark(state, holder));
+    if (!wanted) return { pages: 0, hasText: true };
+    let pages = 0, hasText = false;
+    for (let number = 1; number <= state.holders.length; number++) {
+      const items = await pageText(state, number).catch(() => null); // document fermé pendant la recherche
+      if (!items || current !== state || state.query !== wanted) return null;
+      const text = items.map(item => item.str).join(' ').replace(/\s+/g, ' ');
+      if (text.trim()) hasText = true;
+      const at = plain(text).indexOf(wanted);
+      if (at < 0) continue;
+      pages++;
+      onPage(number, `${at > 50 ? '…' : ''}${text.slice(Math.max(0, at - 50), at + wanted.length + 70)}…`);
+    }
+    return { pages, hasText };
+  }
+
+  /* Surligne les mots trouvés par-dessus la page dessinée. */
+  async function mark(state, holder) {
+    holder.element.querySelectorAll('.hit').forEach(hit => hit.remove());
+    const { query } = state;
+    if (!query || !holder.element.firstChild) return;
+    const items = await pageText(state, holder.number).catch(() => []);
+    if (current !== state) return;
+    const view = (await state.pdf.getPage(holder.number)).getViewport({ scale: 1 });
+    if (current !== state || state.query !== query || !holder.element.firstChild) return;
+    holder.element.querySelectorAll('.hit').forEach(hit => hit.remove());
+    for (const { str, transform, width } of items) {
+      const flat = plain(str);
+      const size = Math.hypot(transform[2], transform[3]);
+      for (let at = flat.indexOf(query); at >= 0; at = flat.indexOf(query, at + query.length)) {
+        const x = transform[4] + width * at / flat.length;
+        const [x1, y1, x2, y2] = view.convertToViewportRectangle([x, transform[5] - size * 0.2, x + width * query.length / flat.length, transform[5] + size * 0.9]);
+        const hit = document.createElement('i');
+        hit.className = 'hit';
+        hit.style.cssText = `left:${Math.min(x1, x2) / view.width * 100}%;top:${Math.min(y1, y2) / view.height * 100}%;width:${Math.abs(x2 - x1) / view.width * 100}%;height:${Math.abs(y2 - y1) / view.height * 100}%`;
+        holder.element.append(hit);
+      }
+    }
+  }
+
   addEventListener('pagehide', () => {
     if (current?.pdf) Store.savePage(current.doc.gp, current.page, current.pdf.numPages);
   });
 
   return {
-    open, close, goTo,
+    open, close, goTo, outline, find,
+    get page() { return current?.page || 1; },
     step: delta => current && goTo(current.page + delta),
     zoom: delta => current && setScale(current.scale + delta),
     fit: () => current?.pdf && setScale(fitScale(current), true),

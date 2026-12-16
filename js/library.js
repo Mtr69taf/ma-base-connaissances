@@ -167,24 +167,72 @@ const Library = (() => {
       return 'default';
     },
 
-    /* Tous les mots de la requête doivent apparaître, sans tenir compte des accents. */
+    /* Tous les documents d'un dossier et de ses sous-dossiers, dans l'ordre d'affichage. */
+    all(pa = []) {
+      const collect = node => [...node.files, ...[...node.folders.values()].flatMap(collect)];
+      const node = this.node(pa);
+      return node ? collect(node) : [];
+    },
+    byName: list => [...list].sort((a, b) => collator.compare(a.name, b.name)),
+
+    /* Documents commencés et pas terminés, le dernier ouvert en premier. */
+    reading() {
+      const order = new Map(Store.history().map((h, i) => [h.gp, i]));
+      const rank = doc => order.get(doc.gp) ?? Infinity;
+      return docs.filter(doc => Store.progress(doc.gp) && !Store.isDone(doc.gp))
+        .sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
+    },
+
+    /* Tous les mots de la requête doivent apparaître, sans tenir compte des accents.
+       Si rien ne correspond, on accepte une petite faute de frappe. */
     search(query, limit = 20) {
       const words = plain(query).split(/\s+/).filter(Boolean);
-      return docs
+      const run = matches => docs
         .map(doc => {
           const name = plain(doc.name), path = plain(doc.pa.join(' '));
-          if (!words.every(w => name.includes(w) || path.includes(w))) return null;
-          return { doc, score: words.filter(w => name.includes(w)).length };
+          if (!words.every(w => matches(name, w) || matches(path, w))) return null;
+          return { doc, score: words.filter(w => matches(name, w)).length };
         })
         .filter(Boolean)
         .sort((a, b) => b.score - a.score || collator.compare(a.doc.name, b.doc.name))
         .slice(0, limit)
         .map(result => result.doc);
+      const exact = run((text, word) => text.includes(word));
+      return exact.length ? exact : run(almost);
+    },
+    searchFolders(query, limit = 5) {
+      const words = plain(query).split(/\s+/).filter(Boolean);
+      const paths = [];
+      (function walk(node, pa) {
+        node.folders.forEach((child, name) => { paths.push([...pa, name]); walk(child, [...pa, name]); });
+      })(root, []);
+      const run = matches => paths.filter(pa => words.every(w => matches(plain(pa.at(-1)), w))).slice(0, limit);
+      const exact = run((text, word) => text.includes(word));
+      return exact.length || this.search(query, 1).some(d => words.every(w => plain(d.name).includes(w))) ? exact : run(almost);
     },
   };
 })();
 
-/* Minuscules, sans accents. */
+/* Nombre de lettres à changer pour passer d'un mot à l'autre. */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    row = next;
+  }
+  return row[b.length];
+}
+function almost(text, word) {
+  if (word.length < 4) return text.includes(word);
+  const limit = word.length < 7 ? 1 : 2;
+  return text.split(/[^a-z0-9]+/).some(token => token.length > 2
+    && Math.min(distance(word, token), distance(word, token.slice(0, word.length))) <= limit);
+}
+
+/* Minuscules, sans accents, apostrophes droites. */
 function plain(text) {
-  return text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return text.toLowerCase().normalize('NFD').replace(/\u2019/g, "'").replace(/[̀-ͯ]/g, '');
 }
